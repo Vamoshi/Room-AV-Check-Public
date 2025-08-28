@@ -1,3 +1,4 @@
+# More accurate but if there is no edge (e.g. dark room), it may fail
 import time
 import cv2
 import numpy as np
@@ -61,7 +62,6 @@ if __name__ == "__main__":
         raise RuntimeError("No cameras found")
     print(f"Available cameras: {available}")
 
-    cam_index = available[0]  # pick first available
     cam = wake_camera(1)
 
     print("Waiting 5s before capture...")

@@ -1,3 +1,4 @@
+# Not the most accurate, but works well if edge detection doesn't work
 import time
 import cv2
 from skimage.metrics import structural_similarity as ssim
@@ -32,7 +33,8 @@ def capture_frame(cam):
     if not ok or frame is None:
         raise RuntimeError("Failed to capture frame")
 
-    cv2.imwrite("debug_capture.jpg", frame)
+    # For debugging - uncommenting next line will save image to disk
+    # cv2.imwrite("debug_capture.jpg", frame)
     return frame
 
 
@@ -65,6 +67,10 @@ if __name__ == "__main__":
     reference = cv2.imread("reference.png")
     if reference is None:
         raise FileNotFoundError("reference.png not found")
+
+    # Force reference image to the captured frame's size
+    if reference.shape[:2] != frame.shape[:2]:
+        reference = cv2.resize(reference, (frame.shape[1], frame.shape[0]))
 
     score = compare_images(frame, reference)
     print(f"[RESULT] Similarity score: {score:.4f}")
