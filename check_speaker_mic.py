@@ -93,8 +93,8 @@ def detect_ambient(sr: int, duration: float = 1.0) -> bool:
     return peak > SILENCE_PEAK
 
 
-def main():
-    print("Beep, then waiting for Dante to wake up...")
+def check_speaker_mic():
+    print("Beeping then waiting 5 sec to wake up Dante")
     beep()
     time.sleep(DANTE_WAKE_SECONDS)
 
@@ -135,4 +135,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    check_speaker_mic()
