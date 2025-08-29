@@ -51,7 +51,7 @@ def detect_dominant_freq(signal: np.ndarray, sr: int) -> float:
 
 def check_note(name: str, freq: float, sr: int):
     """Play one note and check if mic hears it"""
-    print(f"\nPlaying note {name} ({freq:.2f} Hz)")
+    print(f"Playing note {name} ({freq:.2f} Hz)")
     tone = generate_tone(freq, NOTE_DURATION, sr)
     recorded = play_and_record(tone, sr)
 
@@ -83,7 +83,7 @@ def check_once():
 
 def detect_ambient(sr: int, duration: float = 1.0) -> bool:
     """Record briefly with no playback to see if ambient sound is present"""
-    print("\nListening for ambient sound...")
+    print("Listening for ambient sound...")
     sd.default.channels = (1, 1)  # type: ignore
     rec = sd.rec(int(sr * duration), samplerate=sr, channels=1, dtype="float32")
     sd.wait()
@@ -103,7 +103,7 @@ def check_speaker_mic():
 
     # Try up to 3 times (max 9 notes)
     for i in range(3):
-        print(f"\n=== Round {i + 1} ===")
+        print(f"=== Round {i + 1} ===")
         notes_detected, audio_present = check_once()
         total_detected += notes_detected
         any_audio_seen = any_audio_seen or audio_present
@@ -111,7 +111,7 @@ def check_speaker_mic():
         if notes_detected == 3 and total_detected >= 6:
             break
 
-    print(f"\nTotal notes detected across rounds: {total_detected}")
+    print(f"Total notes detected across rounds: {total_detected}")
 
     if 6 <= total_detected <= 9:
         print("Result: All 6-9 notes detected: all good")
@@ -135,4 +135,22 @@ def check_speaker_mic():
 
 
 if __name__ == "__main__":
+    # List all devices
+    print("=== Available Audio Devices ===")
+    devices = sd.query_devices()
+    for idx, device in enumerate(devices):
+        print(
+            f"[{idx}] {device['name']} - Input Channels: {device['max_input_channels']}, Output Channels: {device['max_output_channels']}"  # type: ignore
+        )
+
+    # Show default mic in use
+    mic_input = sd.default.device[0]
+    if mic_input in (None, -1):
+        raise RuntimeError(
+            "ERROR: Input invalid. Please set another input device index."
+        )
+
+    mic_info = devices[mic_input]
+    print(f"Using microphone: index {mic_input} - {mic_info['name']}")  # type: ignore
+
     check_speaker_mic()
