@@ -24,20 +24,6 @@ def beep(freq=BEEP_FREQ, duration_ms=BEEP_MS):
     )
 
 
-def generate_tone(freq: float, duration: float, sr: int) -> np.ndarray:
-    """Generate a pure sine tone at freq Hz"""
-    tone = np.linspace(0, duration, int(sr * duration), endpoint=False)
-    return (0.5 * np.sin(2 * np.pi * freq * tone)).astype(np.float32)
-
-
-def play_and_record(signal: np.ndarray, sr: int) -> np.ndarray:
-    """Play and record synchronously"""
-    sd.default.channels = (1, 1)  # type: ignore
-    rec = sd.playrec(signal.reshape(-1, 1), samplerate=sr, channels=1, dtype="float32")
-    sd.wait()
-    return rec.flatten()
-
-
 def detect_dominant_freq(signal: np.ndarray, sr: int) -> float:
     """Estimate dominant frequency using FFT"""
     if signal.size == 0:
@@ -49,11 +35,17 @@ def detect_dominant_freq(signal: np.ndarray, sr: int) -> float:
     return freqs[peak_idx]
 
 
-def check_note(name: str, freq: float, sr: int):
+def check_note(name: str, known_freq: float, sr: int):
     """Play one note and check if mic hears it"""
-    print(f"Playing note {name} ({freq:.2f} Hz)")
-    tone = generate_tone(freq, NOTE_DURATION, sr)
-    recorded = play_and_record(tone, sr)
+    print(f"Playing note {name} ({known_freq:.2f} Hz)")
+    # Create tone
+    tone = np.linspace(0, NOTE_DURATION, int(sr * NOTE_DURATION), endpoint=False)
+    tone = (0.5 * np.sin(2 * np.pi * known_freq * tone)).astype(np.float32)
+    # Play and record tone
+    sd.default.channels = (1, 1)  # type: ignore
+    rec = sd.playrec(tone.reshape(-1, 1), samplerate=sr, channels=1, dtype="float32")
+    sd.wait()
+    recorded = rec.flatten()
 
     peak = np.max(np.abs(recorded)) if recorded.size else 0.0
     dom_freq = detect_dominant_freq(recorded, sr)
@@ -62,23 +54,21 @@ def check_note(name: str, freq: float, sr: int):
         print(f"{name}: Mic not picking up anything")
         return 0, 0  # detected_flag=0, audio_present=0
     else:
-        diff = abs(dom_freq - freq)
+        diff = abs(dom_freq - known_freq)
         if diff < 20:
-            print(f"{name}: Detected {dom_freq:.2f} Hz (close to {freq:.2f} Hz)")
+            print(f"{name}: Detected {dom_freq:.2f} Hz (close to {known_freq:.2f} Hz)")
             return 1, 1  # detected, audio present
         else:
-            print(f"{name}: Detected {dom_freq:.2f} Hz, expected {freq:.2f} Hz")
+            print(f"{name}: Detected {dom_freq:.2f} Hz, expected {known_freq:.2f} Hz")
             return 0, 1  # not detected, but audio present
 
 
 def check_once():
     detected = 0
-    any_audio = 0
     for note, freq in NOTES.items():
         det_flag, audio_flag = check_note(note, freq, SAMPLE_RATE)
         detected += det_flag
-        any_audio = any_audio or audio_flag
-    return detected, any_audio
+    return detected
 
 
 def detect_ambient(sr: int, duration: float = 1.0) -> bool:
@@ -94,63 +84,76 @@ def detect_ambient(sr: int, duration: float = 1.0) -> bool:
 
 
 def check_speaker_mic():
-    print("Beeping then waiting 5 sec to wake up Dante")
-    beep()
-    time.sleep(DANTE_WAKE_SECONDS)
-
     total_detected = 0
-    any_audio_seen = 0
+    round = 0
 
     # Try up to 3 times (max 9 notes)
-    for i in range(3):
-        print(f"=== Round {i + 1} ===")
-        notes_detected, audio_present = check_once()
+    for round in range(3):
+        print(f"=== Round {round + 1} ===")
+        notes_detected = check_once()
         total_detected += notes_detected
-        any_audio_seen = any_audio_seen or audio_present
 
         if notes_detected == 3 and total_detected >= 6:
             break
 
-    print(f"Total notes detected across rounds: {total_detected}")
-
     if 6 <= total_detected <= 9:
-        print("Result: All 6-9 notes detected: all good")
-        return
+        return f"Result: {total_detected}/{(round + 1) * 3} notes detected: all good"
 
     if total_detected == 0:
         # No notes at all - distinguish ambient vs. silence
         ambient = detect_ambient(SAMPLE_RATE, duration=1.0)
         if ambient:
-            print(
-                "Result: No notes detected but ambient sound present - speaker not working, mic most probably working"
-            )
+            return "Result: No notes detected but ambient sound present - speaker not working, mic most probably working"
         else:
-            print(
-                "Result: No notes detected and no ambient sound - mic not working, speaker might not be working"
-            )
-        return
+            return "Result: No notes detected and no ambient sound - mic not working, speaker might not be working"
 
     # Between 1 and 5 total detected
-    print("Result: Less than 6 notes detected - might be something wrong")
+    return "Result: Less than 6 notes detected - might be something wrong"
 
 
-if __name__ == "__main__":
-    # List all devices
-    print("=== Available Audio Devices ===")
-    devices = sd.query_devices()
-    for idx, device in enumerate(devices):
-        print(
-            f"[{idx}] {device['name']} - Input Channels: {device['max_input_channels']}, Output Channels: {device['max_output_channels']}"  # type: ignore
-        )
-
+def get_mic(devices):
     # Show default mic in use
     mic_input = sd.default.device[0]
     if mic_input in (None, -1):
         raise RuntimeError(
             "ERROR: Input invalid. Please set another input device index."
         )
-
     mic_info = devices[mic_input]
     print(f"Using microphone: index {mic_input} - {mic_info['name']}")  # type: ignore
 
-    check_speaker_mic()
+
+def get_speaker(devices):
+    # Show default speaker in use
+    speaker_output = sd.default.device[1]
+    if speaker_output in (None, -1):
+        raise RuntimeError(
+            "ERROR: Output invalid. Please set another output device index."
+        )
+    speaker_info = devices[speaker_output]
+    print(f"Using speaker: index {speaker_output} - {speaker_info['name']}")  # type: ignore
+
+
+def get_devices():
+    print("=== Available Audio Devices ===")
+    devices = sd.query_devices()
+    for idx, device in enumerate(devices):
+        print(
+            f"[{idx}] {device['name']} - Input Channels: {device['max_input_channels']}, Output Channels: {device['max_output_channels']}"  # type: ignore
+        )
+    return devices
+
+
+if __name__ == "__main__":
+    # List all devices
+    devices = get_devices()
+
+    get_mic(devices)
+    get_speaker(devices)
+
+    print("Beeping then waiting 5 sec to wake up Dante")
+    beep()
+    time.sleep(DANTE_WAKE_SECONDS)
+
+    # Run the test
+    result = check_speaker_mic()
+    print(result)
