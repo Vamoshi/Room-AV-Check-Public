@@ -1,20 +1,37 @@
+import json
 import time
 import subprocess
 import numpy as np
 import sounddevice as sd
 
-SAMPLE_RATE = 48000
-NOTE_DURATION = 1.0
-BEEP_FREQ = 500
-BEEP_MS = 1000
-DANTE_WAKE_SECONDS = 5
-SILENCE_PEAK = 0.01
+# Load config file
+with open("audio_config.json", "r") as f:
+    cfg = json.load(f)
 
-NOTES = {
-    "C": 261.63,
-    "E": 329.63,
-    "G": 392.00,
-}
+SAMPLE_RATE = cfg["sample_rate"]
+NOTE_DURATION = cfg["note_duration_sec"]
+BEEP_FREQ = cfg["beep_freq_hz"]
+BEEP_MS = cfg["beep_duration_ms"]
+DANTE_WAKE_SECONDS = cfg["dante_wake_seconds"]
+SILENCE_PEAK = cfg["silence_peak_threshold"]
+
+NOTES = cfg["notes_hz"]
+
+FREQ_TOLERANCE = cfg["freq_tolerance_hz"]
+ROUNDS = cfg["rounds"]
+AMBIENT_DURATION = cfg["ambient_listen_duration_sec"]
+
+INPUT_DEVICE_INDEX = (
+    cfg["input_device_index"] if cfg["input_device_index"] is not None else -1
+)
+OUTPUT_DEVICE_INDEX = (
+    cfg["input_device_index"] if cfg["input_device_index"] is not None else -1
+)
+
+sd.default.device = (  # type: ignore
+    INPUT_DEVICE_INDEX if INPUT_DEVICE_INDEX >= 0 else sd.default.device[0],
+    OUTPUT_DEVICE_INDEX if OUTPUT_DEVICE_INDEX >= 0 else sd.default.device[1],
+)
 
 
 def beep(freq=BEEP_FREQ, duration_ms=BEEP_MS):
@@ -24,58 +41,65 @@ def beep(freq=BEEP_FREQ, duration_ms=BEEP_MS):
     )
 
 
-def detect_dominant_freq(signal: np.ndarray, sr: int) -> float:
+def detect_dominant_freq(signal: np.ndarray) -> float:
     """Estimate dominant frequency using FFT"""
     if signal.size == 0:
         return float("nan")
     fft_vals = np.fft.rfft(signal)
-    freqs = np.fft.rfftfreq(len(signal), 1.0 / sr)
+    freqs = np.fft.rfftfreq(len(signal), 1.0 / SAMPLE_RATE)
     magnitude = np.abs(fft_vals)
     peak_idx = np.argmax(magnitude)
     return freqs[peak_idx]
 
 
-def check_note(name: str, known_freq: float, sr: int):
+def check_note(name: str, known_freq: float):
     """Play one note and check if mic hears it"""
     print(f"Playing note {name} ({known_freq:.2f} Hz)")
     # Create tone
-    tone = np.linspace(0, NOTE_DURATION, int(sr * NOTE_DURATION), endpoint=False)
+    tone = np.linspace(
+        0, NOTE_DURATION, int(SAMPLE_RATE * NOTE_DURATION), endpoint=False
+    )
     tone = (0.5 * np.sin(2 * np.pi * known_freq * tone)).astype(np.float32)
     # Play and record tone
-    sd.default.channels = (1, 1)  # type: ignore
-    rec = sd.playrec(tone.reshape(-1, 1), samplerate=sr, channels=1, dtype="float32")
+    rec = sd.playrec(
+        tone.reshape(-1, 1), samplerate=SAMPLE_RATE, channels=1, dtype="float32"
+    )
     sd.wait()
     recorded = rec.flatten()
 
     peak = np.max(np.abs(recorded)) if recorded.size else 0.0
-    dom_freq = detect_dominant_freq(recorded, sr)
+    dom_freq = detect_dominant_freq(recorded)
 
     if peak <= SILENCE_PEAK:
         print(f"{name}: Mic not picking up anything")
-        return 0, 0  # detected_flag=0, audio_present=0
+        return 0
     else:
         diff = abs(dom_freq - known_freq)
-        if diff < 20:
+        if diff < FREQ_TOLERANCE:
             print(f"{name}: Detected {dom_freq:.2f} Hz (close to {known_freq:.2f} Hz)")
-            return 1, 1  # detected, audio present
+            return 1
         else:
             print(f"{name}: Detected {dom_freq:.2f} Hz, expected {known_freq:.2f} Hz")
-            return 0, 1  # not detected, but audio present
+            return 0
 
 
 def check_once():
     detected = 0
     for note, freq in NOTES.items():
-        det_flag, audio_flag = check_note(note, freq, SAMPLE_RATE)
+        det_flag = check_note(note, freq)
         detected += det_flag
     return detected
 
 
-def detect_ambient(sr: int, duration: float = 1.0) -> bool:
+def detect_ambient() -> bool:
     """Record briefly with no playback to see if ambient sound is present"""
     print("Listening for ambient sound...")
-    sd.default.channels = (1, 1)  # type: ignore
-    rec = sd.rec(int(sr * duration), samplerate=sr, channels=1, dtype="float32")
+    rec = sd.rec(
+        int(SAMPLE_RATE * AMBIENT_DURATION),
+        samplerate=SAMPLE_RATE,
+        channels=1,
+        dtype="float32",
+    )
     sd.wait()
     recorded = rec.flatten()
     peak = np.max(np.abs(recorded)) if recorded.size else 0.0
@@ -88,20 +112,23 @@ def check_speaker_mic():
     round = 0
 
     # Try up to 3 times (max 9 notes)
-    for round in range(3):
+    for round in range(ROUNDS):
         print(f"=== Round {round + 1} ===")
         notes_detected = check_once()
         total_detected += notes_detected
 
-        if notes_detected == 3 and total_detected >= 6:
+        # if all notes detected in ROUNDS - 1 rounds, we can skip the last round
+        if notes_detected == len(NOTES.keys()) and total_detected >= len(
+            NOTES.keys()
+        ) * (ROUNDS - 1):
             break
 
-    if 6 <= total_detected <= 9:
-        return f"Result: {total_detected}/{(round + 1) * 3} notes detected: all good"
+    if total_detected >= len(NOTES.keys()) * (ROUNDS - 1):
+        return f"Result: {total_detected}/{(round + 1) * len(NOTES.keys())} notes detected: all good"
 
     if total_detected == 0:
         # No notes at all - distinguish ambient vs. silence
-        ambient = detect_ambient(SAMPLE_RATE, duration=1.0)
+        ambient = detect_ambient()
         if ambient:
             return "Result: No notes detected but ambient sound present - speaker not working, mic most probably working"
         else:
@@ -111,7 +138,7 @@ def check_speaker_mic():
     return "Result: Less than 6 notes detected - might be something wrong"
 
 
-def get_mic(devices):
+def show_mic_used(devices):
     # Show default mic in use
     mic_input = sd.default.device[0]
     if mic_input in (None, -1):
@@ -122,7 +149,7 @@ def get_mic(devices):
     print(f"Using microphone: index {mic_input} - {mic_info['name']}")  # type: ignore
 
 
-def get_speaker(devices):
+def show_speaker_used(devices):
     # Show default speaker in use
     speaker_output = sd.default.device[1]
     if speaker_output in (None, -1):
@@ -147,10 +174,10 @@ if __name__ == "__main__":
     # List all devices
     devices = get_devices()
 
-    get_mic(devices)
-    get_speaker(devices)
+    show_mic_used(devices)
+    show_speaker_used(devices)
 
-    print("Beeping then waiting 5 sec to wake up Dante")
+    print(f"Beeping then waiting {DANTE_WAKE_SECONDS} to wake up Dante")
     beep()
     time.sleep(DANTE_WAKE_SECONDS)
 
