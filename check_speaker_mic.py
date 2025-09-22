@@ -25,7 +25,7 @@ INPUT_DEVICE_INDEX = (
     cfg["input_device_index"] if cfg["input_device_index"] is not None else -1
 )
 OUTPUT_DEVICE_INDEX = (
-    cfg["input_device_index"] if cfg["input_device_index"] is not None else -1
+    cfg["output_device_index"] if cfg["output_device_index"] is not None else -1
 )
 
 sd.default.device = (  # type: ignore
