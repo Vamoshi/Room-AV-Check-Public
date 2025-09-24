@@ -28,11 +28,6 @@ OUTPUT_DEVICE_INDEX = (
     cfg["output_device_index"] if cfg["output_device_index"] is not None else -1
 )
 
-sd.default.device = (  # type: ignore
-    INPUT_DEVICE_INDEX if INPUT_DEVICE_INDEX >= 0 else sd.default.device[0],
-    OUTPUT_DEVICE_INDEX if OUTPUT_DEVICE_INDEX >= 0 else sd.default.device[1],
-)
-
 
 def beep(freq=BEEP_FREQ, duration_ms=BEEP_MS):
     subprocess.run(
@@ -170,7 +165,21 @@ def get_devices():
     return devices
 
 
+def init():
+    if sd.default.device is None:
+        return "ERROR: No default audio device. Please set input_device_index and output_device_index in audio_config.json"
+
+    sd.default.device = (  # type: ignore
+        INPUT_DEVICE_INDEX if INPUT_DEVICE_INDEX >= 0 else sd.default.device[0],
+        OUTPUT_DEVICE_INDEX if OUTPUT_DEVICE_INDEX >= 0 else sd.default.device[1],
+    )
+
+
 if __name__ == "__main__":
+    if init():
+        print(init())
+        exit(1)
+
     # List all devices
     devices = get_devices()
 
