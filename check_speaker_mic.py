@@ -176,20 +176,25 @@ def init():
 
 
 if __name__ == "__main__":
-    if init():
-        print(init())
+    try:
+        if init():
+            print(init())
+            exit(1)
+
+            # List all devices
+            devices = get_devices()
+
+            show_mic_used(devices)
+            show_speaker_used(devices)
+
+            print(f"Beeping then waiting {DANTE_WAKE_SECONDS} to wake up Dante")
+            beep()
+            time.sleep(DANTE_WAKE_SECONDS)
+
+            # Run the test
+            result = check_speaker_mic()
+            print(result)
+
+    except Exception as e:
+        print(f"ERROR: {e}")
         exit(1)
-
-    # List all devices
-    devices = get_devices()
-
-    show_mic_used(devices)
-    show_speaker_used(devices)
-
-    print(f"Beeping then waiting {DANTE_WAKE_SECONDS} to wake up Dante")
-    beep()
-    time.sleep(DANTE_WAKE_SECONDS)
-
-    # Run the test
-    result = check_speaker_mic()
-    print(result)
