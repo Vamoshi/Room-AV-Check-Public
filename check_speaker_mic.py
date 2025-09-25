@@ -199,4 +199,4 @@ if __name__ == "__main__":
         print(f"ERROR: {e}")
         exit(1)
 
-    time.sleep(5)
+    input("Press Enter to exit...")
