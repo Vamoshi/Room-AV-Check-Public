@@ -16,8 +16,8 @@
   "rounds": 3,
   "ambient_listen_duration_sec": 1.0,
 
-  "input_device_index": 1,
-  "output_device_index": 8,
+  "input_device_index": -1,
+  "output_device_index": -8,
 
   "enable_beep": true,
   "alerts_enabled": true,
